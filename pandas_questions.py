@@ -15,9 +15,9 @@ import matplotlib.pyplot as plt
 
 def load_data():
     """Load data from the CSV files referundum/regions/departments."""
-    referendum = pd.DataFrame({})
-    regions = pd.DataFrame({})
-    departments = pd.DataFrame({})
+    referendum = pd.read_csv("data/referendum.csv", sep=';')
+    regions = pd.read_csv("data/regions.csv", sep=',')
+    departments = pd.read_csv("data/departments.csv", sep=',')
 
     return referendum, regions, departments
 
@@ -29,7 +29,13 @@ def merge_regions_and_departments(regions, departments):
     ['code_reg', 'name_reg', 'code_dep', 'name_dep']
     """
 
-    return pd.DataFrame({})
+    merged_df = pd.merge(regions, departments,
+                         left_on='code', right_on='region_code',
+                         suffixes=('_reg', '_dep'))
+    columns = ['code_reg', 'name_reg', 'code_dep', 'name_dep']
+    merged_df_clean = merged_df[columns]
+
+    return merged_df_clean
 
 
 def merge_referendum_and_areas(referendum, regions_and_departments):
@@ -41,8 +47,14 @@ def merge_referendum_and_areas(referendum, regions_and_departments):
     DOM-TOM-COM departments are departements that are remote from metropolitan
     France, like Guadaloupe, Reunion, or Tahiti.
     """
+    clean_ref = referendum[~referendum['Department code'].str.contains("Z")]
+    clean_ref.loc[:, 'Department code'] = clean_ref[
+        'Department code'
+    ].str.zfill(2)
+    merged_df = pd.merge(clean_ref, regions_and_departments,
+                         left_on='Department code', right_on='code_dep')
 
-    return pd.DataFrame({})
+    return merged_df
 
 
 def compute_referendum_result_by_regions(referendum_and_areas):
@@ -51,8 +63,17 @@ def compute_referendum_result_by_regions(referendum_and_areas):
     The return DataFrame should be indexed by `code_reg` and have columns:
     ['name_reg', 'Registered', 'Abstentions', 'Null', 'Choice A', 'Choice B']
     """
+    referendum_and_areas = referendum_and_areas.groupby(
+        ['code_reg', 'name_reg'], as_index=False
+    ).sum()
+    referendum_and_areas.set_index('code_reg')
 
-    return pd.DataFrame({})
+    columns = [
+        'name_reg', 'Registered', 'Abstentions', 'Null', 'Choice A', 'Choice B'
+    ]
+    filtered_df = referendum_and_areas[columns]
+
+    return filtered_df
 
 
 def plot_referendum_map(referendum_result_by_regions):
@@ -65,7 +86,44 @@ def plot_referendum_map(referendum_result_by_regions):
     * Return a gpd.GeoDataFrame with a column 'ratio' containing the results.
     """
 
-    return gpd.GeoDataFrame({})
+    # ratio 'Choice A' sur les votes exprimés
+    # Votes exprimés = Choice A + Choice B
+    referendum_result_by_regions['Expressed'] = (
+        referendum_result_by_regions['Choice A'] +
+        referendum_result_by_regions['Choice B']
+    )
+
+    # Ratio = Choice A / Expressed
+    referendum_result_by_regions['ratio'] = (
+        referendum_result_by_regions['Choice A'] /
+        referendum_result_by_regions['Expressed']
+    )
+
+    try:
+        regions_geo = gpd.read_file("data/regions.geojson")
+    except Exception as e:
+        print(f"Erreur lors du chargement de regions.geojson : {e}")
+        return gpd.GeoDataFrame({})
+
+    # Fusionner les données géographiques et les résultats
+    merged_gdp = pd.merge(regions_geo,
+                          referendum_result_by_regions,
+                          left_on='nom',
+                          right_on='name_reg')
+
+    # Crée une figure et des axes pour le plot
+    fig, ax = plt.subplots(1, 1, figsize=(10, 10))
+
+    merged_gdp.plot(
+        column='ratio',          # Colonne à utiliser pour la couleur
+        legend=True,             # Afficher la légende
+        legend_kwds={'label': "Taux de vote 'Choice A' par région"},
+        ax=ax,                   # Les axes sur lesquels dessiner
+        linewidth=0.8,           # Épaisseur des bordures
+        edgecolor='0.8'          # Couleur des bordures
+    )
+
+    return merged_gdp
 
 
 if __name__ == "__main__":
